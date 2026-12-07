@@ -77,6 +77,7 @@
 - [Error] 缺少 `<name>` 标签。
 - [Error] 缺少 `<description>` 标签。
 - [Error] 缺少 `<type>` 标签。
+- [Error] 同一个 `.mcmd` 内的 `<argument name="...">` 声明必须唯一。忽略名称首尾空白和大小写，在后续重名声明报错并指出首次声明行。XML 注释、CDATA 示例和命令内部的变量使用不计为声明。
 - [Error] 缺少 `<local-syntax>` 标签或 CDATA 块；`<type>` 为 `java method` 时除外。
 
 ### 2.2 Command 命名
@@ -192,7 +193,8 @@ Complex SQL 按整个 `.mcmd` 统计，而不是分别按单个 `[...]` block �
 - [Error] CSV 文件中不允许包含 SQL。
 - [Error] CSV 不允许定义名为 `if`、`else`、`elseif` 或 `else if` 的字段/单元格，或在字段中写 `if(...)`、`else {...}`、`else if(...)` 及语句起始处无花括号的 `else command` 控制逻辑。检查 CSV 解码后的逻辑字段（含多行字段），普通说明文本、被 MOCA 字符串或注释包裹的示例不因仅提到这些关键字而报错。本阶段不新增通用“只能调用一个 command”的语句数规则。
 - [Error] Configurable RF 表 CSV（表目录匹配 `rf_*` 或 `usr_uc_rf_*`/`usr_lc_rf_*`/`usr_pd_rf_*`）中，`wh_id` 为 `----` 时，已提供的 `category`、`menu_item`、`mnu_grp`（实际 menu item 字段）必须为空/纯空白。不增加指定仓库时必须填写这些字段的反向要求，不对其他业务表和 unload 删除键执行该约束。
-- [Error] `job_definition` 的 load CSV 中，每条 job 的 `log_file`/`logfile` 必须包含 `${HOSTNAME}` 或 `$HOSTNAME`；缺列、空值或没有该环境变量均报错。允许其他日志目录，不强制具体文件名；unload CSV 不执行日志配置检查。
+- [Error] `job_definition` 的 load CSV 中，每条 job 的 `log_file`/`logfile` 文件名（路径最后一段）必须包含字面量 `${HOSTNAME}`。缺列、空值、仅在目录中使用主机名或使用无花括号的 `$HOSTNAME` 均报错。
+- [Error] 对 command／trigger 的 Local Syntax、CTL 与 SQL/DDL 脚本、Shell 脚本、CSV 数据和表格格式 `.slexp` 中可识别的 `.log` 文件名，要求文件名含 `${HOSTNAME}`，例如 `$LESDIR/log/${HOSTNAME}_job.log`。支持常见 `||` 拼接和 Shell 路径引用；不追踪未知运行时变量的取值。普通 unload CSV 不执行日志配置检查。
 - SQL 检测按 CSV 逻辑字段判断，允许带引号的多行字段，但不得将不同行/字段里的普通关键字拼成一段 SQL。Config Action 版本号按 major/minor/patch 逐段比较，不采用数值加权相加。
 - [Error] `les_mls_cat` 文件中：
   - LC 仓库：error 类型记录的编号必须在 `err4000000` 至 `err4999999` 范围内；非 error 类型记录必须以 `lc` 开头。
@@ -321,9 +323,28 @@ PD 插件仓库等效写法：
 ## 9. 延期事项
 
 - TODO：Command 声明参数的类型检查；具体实现和合法类型集合尚未确定。
-- TODO：Integrator 和 CWS 模块新增规则，暂不扫描或实现。
+- TODO：其他 Integrator 检查与 CWS 模块暂不实现。现有 Integrator 规则见第 11 节。
 - TODO：Git commit message 的 Ticket 前缀检查及关联流程规则，暂不实现；现有分支名和 Jira 筛选行为保持不变。
 - TODO：Archive/Purge job 的扩展名、目录和新增检查规则；已有实现保持不变。
 - TODO：历史/备份文件的识别和排除模式。
 - TODO：Git 分支的 detached HEAD、非 Git 及多根工作区行为；允许 `develop`，feature 分支格式为 `feature/SWIFTLEX-*`，允许下划线和连字符。
 - TODO：Jira 的多根工作区行为；模糊匹配、merge、rename/delete、未提交变更已实现。
+
+## 10. 英文拼写检查
+
+- 当前文件、项目和 Jira Ticket 审查均检查项目文本，文件筛选不依赖业务规则的扩展名清单。项目审查在 Git 工作区新增覆盖已跟踪文件和未被 Git 忽略的未跟踪文件。非 Git 工作区由 VS Code 查找文件。跳过二进制、锁文件、业务词表自身及 Git、索引、依赖、构建目录。
+- 检查自定义 command 名（已匹配的文件名无需重复提示）、描述、注释、文档、具名日志与消息字段、表字段说明和报表静态文本。CSV 按逻辑行检查描述和消息列，处理带引号的多行字段。Integrator `.slexp` 支持 XML 和带 `CSV__TAG__KLUDGE___TABLE_NAME` 分段标记的表格导出。其他文本按内容识别 XML 或使用通用文本检查。
+- 识别明确的非英文行 locale 或 XML 语言属性并跳过该内容。默认允许美式和英式拼写。机器 ID、变量、字段引用、URL、路径及 XPath 不参加拼写判断。未知格式的通用文本扫描可能仍提示专有名词。
+- 已确认的错词报 Error，内置标准词典及已审核的项目词表放行其他合法词，未知词报 Warning。相近拼写只用于建议。每条提示定位到源文件中的单词。词典随 VSIX 交付，运行期间在本地完成检查。
+- 项目可在工作区根目录用 `.moca-reviewer/words.txt` 维护术语，每行一个，大小写不敏感。词表按工作区隔离，每次审查重新读取，不覆盖已确认错词。不从现有代码自动收录术语。
+
+## 11. Integrator 导出检查
+
+- [Warning] 同一个表格格式的 `.slexp` 内，读取所有 `sl_ifd_fld` 区块。按 `ifd_id`、`ifd_ver`、`ifd_seg_id` 分组，同组的不同 `ifd_fld_id` 共用同一个数值 `ifd_fld_ordr` 时，在后出现的顺序号上提示，并指出先前字段及所在行。
+- 不同 IFD、版本或 Segment 可共用顺序号。同一字段重复导出同一个顺序号不触发本规则。按数字比较顺序号，前导零不影响匹配。空值和非整数跳过，`ifd_fld_sql_ordr` 不在检查范围内。
+- 此规则在当前文件、项目及 Jira Ticket 审查中生效。检查范围为单个分段 CSV 导出文件，各文件及 Core、LC 层的记录独立核对。
+- [Warning] 对分段 CSV 格式 `.slexp` 的 `sl_eo_col` 记录，比较同一行的 `eo_fld_id` 和 `sql_crsr_col`。忽略大小写。两个标识符由相同数量的下划线分隔片段组成，只有一个片段不同，且该片段两边都至少三个字母。差异为重复字母或相邻字母互换时，在 `sql_crsr_col` 上提示疑似错拼并要求核对 retrieval method 实际返回列。即使所有映射都使用同一个可疑名称也提示。不同别名和数字后缀可合法使用。该检查不验证运行时列是否存在。
+- 游标列的差异片段漏一个普通字母也提示，例如 `RPT_RTSQTY` → `rpt_rtqty`。单段标识符的漏字检查要求短边至少五个字母；单段同长度替换要求至少六个字母，且替换后产生相邻重复字母，例如 `ADRTYP` → `adryyp`。
+- 按现有命名惯例放行可识别的缩写，例如 `CLOSE_DATE` → `close_dte`。如果映射明确引用同一导出中存在的 IFD、版本和 Segment，且该 Segment 声明了完整的游标列名，则放行此别名。
+- [Warning] 在 EO／IFD 定义、Segment 或字段声明以及游标列名中检查已知易错片段，例如 `DETAILS_REQUIRD`、`MANUFATUREDATE` 和 `RECIEVED_INVENTORY`。重复出现或映射两侧同名仍提示。修改前应核对接口契约和其他引用。
+- 将已核实的完整标识符或游标列名加入项目的 `.moca-reviewer/words.txt` 可放行该名称，例如 `ship_atn_name`。按完整名称匹配，忽略大小写。字段顺序诊断和已确认错拼 Error 仍正常报告。

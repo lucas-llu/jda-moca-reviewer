@@ -25,7 +25,7 @@ jobs:
       - run: npm ci
       - run: npm test
       - name: Package extension
-        run: npx --yes @vscode/vsce@2.15.0 package --no-dependencies --ignoreFile .github/vsix.ignore
+        run: npx --yes @vscode/vsce@2.15.0 package --ignoreFile .github/vsix.ignore
       - uses: actions/upload-artifact@v4
         with:
           name: vsix
@@ -55,5 +55,14 @@ jobs:
             echo "Release $tag already exists; leaving it unchanged."
             exit 0
           fi
-          gh release create "$tag" "release-assets/code-reviewer-$version.vsix" \
-            --target "$GITHUB_SHA" --title "JDA MOCA Code Reviewer $tag" --generate-notes
+          notes=$(mktemp)
+          cat > "$notes" <<'RELEASE_NOTES'
+          ## Downloads and setup
+
+          - **VSIX**. Download the `.vsix` asset and install it with **Extensions → … → Install from VSIX…** in VS Code.
+          - **Project spelling dictionary**. Download `words.txt` from Assets and place it at `.moca-reviewer/words.txt` in the root of the project being reviewed.
+
+          If the project already has a dictionary, merge in the desired terms and keep one entry per line. Save the file and rerun the review. The extension reads the project dictionary on each review. Matching is case-insensitive and applies to that project. To allow a verified SLExp cursor mapping, add the full identifier, such as `ship_atn_name`. Confirmed spelling Errors still appear.
+          RELEASE_NOTES
+          gh release create "$tag" "release-assets/code-reviewer-$version.vsix" "dictionary/words.txt" \
+            --target "$GITHUB_SHA" --title "JDA MOCA Code Reviewer $tag" --notes-file "$notes" --generate-notes

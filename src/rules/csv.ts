@@ -1,7 +1,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { maskCode, matching, adjacentComments, triviaSpans } from '../analysis';
+import { hasHostnameInLogFilename, maskCode, matching, adjacentComments, triviaSpans } from '../analysis';
+import { reviewCsvLogFiles } from './logfile';
 
 export interface ReviewDocument {
     fileName: string;
@@ -229,6 +230,7 @@ export function performCsvReview(document: ReviewDocument): McmdIssue[] {
     });
     if (!isUnloadPath(file)) {
         const table = path.basename(path.dirname(file)).toLowerCase();
+        const isJobDefinition = table === 'job_definition' || /^(?:lc|pd)_job_definition(?:[_-]|\.)/i.test(path.basename(file));
         const wh = headerIndex(header, 'wh_id');
         const rfFields = ['category', 'menu_item', 'mnu_grp'].map(field => headerIndex(header, field)).filter(index => index >= 0);
         if (/^(?:usr_(?:uc|lc|pd)_)?rf_/.test(table) && wh >= 0 && rfFields.length) {
@@ -239,15 +241,16 @@ export function performCsvReview(document: ReviewDocument): McmdIssue[] {
                 }
             });
         }
-        if (table === 'job_definition' || /^(?:lc|pd)_job_definition(?:[_-]|\.)/i.test(path.basename(file))) {
-            const log = ['log_file', 'logfile'].map(field => headerIndex(header, field)).find(index => index >= 0);
+        const log = isJobDefinition ? header.findIndex(field => /^(?:log_file|logfile)$/i.test(field.trim())) : -1;
+        if (isJobDefinition) {
             rows.slice(1).forEach((row, index) => {
-                if (log === undefined || !/\$(?:\{HOSTNAME\}|HOSTNAME\b)/.test(row[log] ?? '')) {
+                if (!hasHostnameInLogFilename(row[log] ?? '')) {
                     issues.push(issueAt(file, text, starts[index + 1], vscode.DiagnosticSeverity.Error,
-                        'Job logfile must include ${HOSTNAME} or $HOSTNAME to distinguish hosts', 'job-logfile-hostname'));
+                        'Job logfile must have ${HOSTNAME} in the filename, for example ${HOSTNAME}_job.log.', 'job-logfile-hostname'));
                 }
             });
         }
+        issues.push(...reviewCsvLogFiles(document, log));
     }
 
     if (rows.slice(1).some(row => row.some(value => hasSqlOutsideQuotes(value)))) {

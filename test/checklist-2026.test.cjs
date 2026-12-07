@@ -118,7 +118,9 @@ describe('checklist: Configurable RF and job CSV', () => {
     for (const [id, source, count] of [
         ['missing hostname', 'job_id,log_file\nSAMPLE,$LESDIR/log/job.log\n', 1],
         ['braced hostname', 'job_id,log_file\nSAMPLE,$LESDIR/log/${HOSTNAME}_job.log\n', 0],
-        ['unbraced hostname', 'job_id,logfile\nSAMPLE,$LESDIR/log/$HOSTNAME-job.log\n', 0],
+        ['unbraced hostname', 'job_id,logfile\nSAMPLE,$LESDIR/log/$HOSTNAME-job.log\n', 1],
+        ['hostname in directory only', 'job_id,logfile\nSAMPLE,$LESDIR/log/${HOSTNAME}/job.log\n', 1],
+        ['hostname suffix in filename', 'job_id,logfile\nSAMPLE,C:\\logs\\job_${HOSTNAME}.LOG\n', 0],
         ['empty logfile', 'job_id,log_file\nSAMPLE,\n', 1],
         ['missing logfile column', 'job_id,command\nSAMPLE,process lc sample\n', 1],
         ['plain hostname is not a variable', 'job_id,log_file\nSAMPLE,$LESDIR/log/HOSTNAME_job.log\n', 1],
