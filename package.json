@@ -2,7 +2,7 @@
   "name": "code-reviewer",
   "displayName": "JDA MOCA Code Reviewer",
   "description": "Review JDA/Blue Yonder MOCA commands, triggers, database, CSV/CTL, and report/label artifacts in VS Code",
-  "version": "0.0.6",
+  "version": "0.0.7",
   "repository": {
     "type": "git",
     "url": "https://github.com/lucas-llu/jda-moca-reviewer.git"
@@ -60,14 +60,20 @@
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
     "lint": "eslint src --ext ts",
-    "test": "npm run compile && node --require ./test/vscode-mock.cjs --test test/extension.test.cjs test/improvements.test.cjs test/unimplemented.test.cjs test/modules.test.cjs test/audit-regressions.test.cjs test/checklist-2026.test.cjs"
+    "test": "npm run compile && node --require ./test/vscode-mock.cjs --test test/extension.test.cjs test/improvements.test.cjs test/unimplemented.test.cjs test/modules.test.cjs test/audit-regressions.test.cjs test/checklist-2026.test.cjs test/spelling.test.cjs test/integrator.test.cjs test/argument-logfile.test.cjs"
   },
   "devDependencies": {
     "@types/node": "^20.10.0",
+    "@types/nspell": "2.1.6",
     "@types/vscode": "^1.85.0",
     "@typescript-eslint/eslint-plugin": "^6.13.0",
     "@typescript-eslint/parser": "^6.13.0",
     "eslint": "^8.55.0",
     "typescript": "^5.3.0"
+  },
+  "dependencies": {
+    "dictionary-en": "4.0.0",
+    "dictionary-en-gb": "3.0.0",
+    "nspell": "2.1.5"
   }
 }

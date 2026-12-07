@@ -1,5 +1,57 @@
 /** Position-preserving lexical helpers shared by the static review rules. */
 export interface Span { start: number; end: number; text: string; kind: 'comment' | 'string'; }
+
+export interface DelimitedField { text: string; start: number; }
+
+export function hasHostnameInLogFilename(value: string): boolean {
+    const filename = value.split(/[\\/]/).pop() ?? '';
+    return filename.includes('${HOSTNAME}');
+}
+
+/** Find explicit .log references in a path or a command fragment. */
+export function* logFileReferences(value: string): IterableIterator<{ text: string; start: number }> {
+    const trimmed = value.trim();
+    // A quoted path can contain spaces. Command snippets are scanned token by token.
+    if (/\.log$/i.test(trimmed) && /^(?:[a-z]:[\\/]|[\\/]|\.\.?[\\/]|\$(?:\{\w+\}|\w+)[\\/])/i.test(trimmed)
+        && !/['"<>|;]/.test(trimmed)) {
+        yield { text: trimmed, start: value.indexOf(trimmed) };
+        return;
+    }
+    for (const match of value.matchAll(/[^\s"'(),;=<>|]*\.log(?=$|[\s"'(),;=<>|])/gi)) {
+        yield { text: match[0], start: match.index! };
+    }
+}
+
+/** Read logical CSV rows while preserving each field's source offset. */
+export function* delimitedRows(source: string, singleQuotes = false): IterableIterator<DelimitedField[]> {
+    let row: DelimitedField[] = [];
+    let start = source.startsWith('\ufeff') ? 1 : 0;
+    let quote = '';
+    for (let i = start; i <= source.length; i++) {
+        const symbol = source[i];
+        if (quote && i < source.length) {
+            if (symbol === quote && source[i + 1] === quote) { i++; }
+            else if (symbol === quote) { quote = ''; }
+            continue;
+        }
+        if (i === start && (symbol === '"' || (singleQuotes && symbol === "'"))) {
+            quote = symbol;
+            continue;
+        }
+        if (symbol !== ',' && symbol !== '\n' && symbol !== '\r' && i !== source.length) { continue; }
+        const quoted = source[start] === '"' || (singleQuotes && source[start] === "'");
+        const offset = quoted ? 1 : 0;
+        const end = quoted && source[i - 1] === source[start] ? i - 1 : i;
+        row.push({ text: source.slice(start + offset, end), start: start + offset });
+        if (symbol !== ',') {
+            yield row;
+            row = [];
+            if (symbol === '\r' && source[i + 1] === '\n') { i++; }
+        }
+        start = i + 1;
+    }
+}
+
 interface LexicalEntry { spans?: readonly Span[]; masks: Map<string, string>; }
 // Pure, bounded content cache: no paths, diagnostics or filesystem facts are cached.
 const lexicalCache = new Map<string, LexicalEntry>();

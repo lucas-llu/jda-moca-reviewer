@@ -37,7 +37,7 @@ echo.
 
 echo [4/4] Packaging VSIX...
 call npm install -g vsce
-call vsce package
+call vsce package --ignoreFile .github/vsix.ignore
 if %ERRORLEVEL% neq 0 (
     echo ERROR: Failed to package!
     pause

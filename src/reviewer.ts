@@ -5,6 +5,8 @@ import { maskCode, triviaSpans, adjacentComments, commandCalls, matching, maskXm
 import { performDatabaseReview } from './rules/database';
 import { performCsvModuleReview } from './rules/csv';
 import { performReportModuleReview } from './rules/report';
+import { reviewIntegratorExport } from './rules/integrator';
+import { reviewCodeLogFiles, reviewCsvLogFiles, reviewShellLogFiles } from './rules/logfile';
 
 export interface ReviewDocument {
     fileName: string;
@@ -16,6 +18,7 @@ export interface McmdIssue {
     file: string;
     line: number;
     column: number;
+    length?: number;
     severity: vscode.DiagnosticSeverity;
     message: string;
     rule: string;
@@ -24,6 +27,7 @@ export interface McmdIssue {
 export type ReviewKind =
     | 'mcmd'
     | 'mtrg'
+    | 'slexp'
     | 'jrxml'
     | 'label'
     | 'database-table'
@@ -38,6 +42,7 @@ export type ReviewKind =
 export const REVIEW_INCLUDE_GLOBS = [
     '**/*.mcmd',
     '**/*.mtrg',
+    '**/*.[sS][lL][eE][xX][pP]',
     '**/*.jrxml',
     '**/les/labels/z140xiII/**/*.pof',
     '**/les/reports/z140xiII/**/*.pof',
@@ -102,6 +107,9 @@ export function getReviewKind(fileName: string): ReviewKind | undefined {
     }
     if (extension === '.mtrg') {
         return 'mtrg';
+    }
+    if (extension === '.slexp') {
+        return 'slexp';
     }
     if (extension === '.jrxml') {
         return 'jrxml';
@@ -360,6 +368,25 @@ export function checkFileStructure(text: string, file: string): McmdIssue[] {
     }
     if (localSyntax.length > 1) {
         issues.push(issueAt(file, text, localSyntax[1].index, vscode.DiagnosticSeverity.Error, 'Only one <local-syntax> tag is allowed', 'duplicate-local-syntax'));
+    }
+
+    const argumentsByName = new Map<string, number>();
+    const declarations = maskCdataBodies(maskXmlComments(text));
+    for (const argument of declarations.matchAll(/<[a-z_][\w:.-]*(?=[\s/>])(?:"[^"]*"|'[^']*'|[^'"<>])*>/gi)) {
+        if (!/^<argument(?=[\s/>])/i.test(argument[0])) { continue; }
+        // Read complete attributes so a name-like substring in another value is ignored.
+        const attributes = argument[0].matchAll(/([^\s=<>]+)\s*=\s*(["'])(.*?)\2/gs);
+        const name = [...attributes].find(match => match[1] === 'name')?.[3].trim();
+        if (!name) { continue; }
+        const key = name.toLowerCase();
+        const previous = argumentsByName.get(key);
+        if (previous !== undefined) {
+            issues.push(issueAt(file, text, argument.index!, vscode.DiagnosticSeverity.Error,
+                `Argument "${name}" is already declared on line ${previous}. Argument names must be unique.`,
+                'duplicate-command-argument'));
+        } else {
+            argumentsByName.set(key, locationAt(text, argument.index!).line);
+        }
     }
 
     issues.push(...checkFileName(file));
@@ -1694,6 +1721,7 @@ export function performMcmdReview(document: ReviewDocument): McmdIssue[] {
     issues.push(...checkPluginReferences(name, syntax, file, text));
     issues.push(...checkListGetExecuteCommands(name, syntax, file, text));
     const blocks = extractBracketBlocks(syntax.content);
+    issues.push(...reviewCodeLogFiles(file, text, syntax.content, syntax.contentOffset));
     issues.push(...checkCommandReminders(syntax, blocks, file, text));
     issues.push(...checkSingleValueList(name, syntax, blocks, file, text));
     issues.push(...checkComplexSql(blocks, name, file, text, syntax.contentOffset));
@@ -1730,6 +1758,7 @@ export function performTriggerReview(document: ReviewDocument): McmdIssue[] {
         issues.push(issueAt(file, text, 0, vscode.DiagnosticSeverity.Error, 'Missing or invalid trigger <local-syntax> CDATA', 'trigger-missing-local-syntax'));
         return issues;
     }
+    issues.push(...reviewCodeLogFiles(file, text, syntax.content, syntax.contentOffset));
     const executable = maskCommentsAndStrings(syntax.content).trim();
     const withoutTrailingTerminator = executable.replace(/;\s*$/, '').trim();
     const hasForbiddenControl = /\bpublish\s+data\b|\bif\s*\(|\belse\b|[{}|]/i.test(withoutTrailingTerminator);
@@ -1781,13 +1810,16 @@ export function checkJrxmlMocaConnection(document: ReviewDocument): McmdIssue[] 
     return issues;
 }
 
-export function reviewDocument(document: ReviewDocument): McmdIssue[] {
+export function reviewDocument(document: ReviewDocument, spellingWords?: ReadonlySet<string>): McmdIssue[] {
     const kind = getReviewKind(document.fileName);
     switch (kind) {
         case 'mcmd':
             return performMcmdReview(document);
         case 'mtrg':
             return performTriggerReview(document);
+        case 'slexp':
+            return [...reviewIntegratorExport(document, spellingWords),
+                ...(/^\s*CSV__TAG__KLUDGE___TABLE_NAME\b/i.test(document.getText()) ? reviewCsvLogFiles(document, -1, true) : [])];
         case 'jrxml':
             return [...checkJrxmlMocaConnection(document), ...performReportModuleReview(document)];
         case 'label':
@@ -1797,12 +1829,22 @@ export function reviewDocument(document: ReviewDocument): McmdIssue[] {
         case 'database-sequence':
         case 'database-view':
         case 'database-trigger':
-            return performDatabaseReview(document);
+            return [...performDatabaseReview(document), ...reviewCodeLogFiles(document.fileName, document.getText())];
         case 'csv':
-        case 'ctl':
-        case 'postinstall':
             return performCsvModuleReview(document);
+        case 'ctl':
+            return [...performCsvModuleReview(document), ...reviewCodeLogFiles(document.fileName, document.getText())];
+        case 'postinstall':
+            return [...performCsvModuleReview(document), ...reviewShellLogFiles(document)];
         default:
+            if (isExcludedReviewPath(document.fileName)) { return []; }
+            if (/\.sh$/i.test(document.fileName)) { return reviewShellLogFiles(document); }
+            if (/\.(?:sql|msql|tbl|ctl)$/i.test(document.fileName)) {
+                return reviewCodeLogFiles(document.fileName, document.getText());
+            }
+            if (/\.csv$/i.test(document.fileName) && !/\/unload\//.test(normalizePath(document.fileName))) {
+                return reviewCsvLogFiles(document);
+            }
             return [];
     }
 }
